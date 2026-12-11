@@ -25,6 +25,11 @@ DESTINATION_DIR/2026/03-12/image-name.jpg
 The original filename is preserved. The script does not read EXIF metadata or
 filesystem timestamps.
 
+## Playground
+
+Try the script with the sample files in the [playground](playground/README.md).
+Its README includes a dry-run command and describes the test cases.
+
 ## Requirements
 
 - Python 3.8 or newer
