@@ -40,6 +40,34 @@ class DateFromFilenameTests(unittest.TestCase):
         self.assertIn("invalid date", mixed_reason)
 
 
+class ArgumentParsingTests(unittest.TestCase):
+    def test_dry_run_defaults_to_yes_and_accepts_explicit_values(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+
+            cases = (
+                ([], False),
+                (["--dry-run"], True),
+                (["--dry-run=YES"], True),
+                (["--dry-run", "NO"], False),
+                (["--dry-run=no"], False),
+            )
+            for option_arguments, expected in cases:
+                with self.subTest(option_arguments=option_arguments):
+                    argv = [
+                        "img-organizer.py",
+                        str(source),
+                        str(destination),
+                        *option_arguments,
+                    ]
+                    with patch.object(img_organizer.sys, "argv", argv):
+                        args = img_organizer.parse_arguments()
+                    self.assertIs(args.dry_run, expected)
+
+
 class OrganizerTests(unittest.TestCase):
     def test_creator_name_checks_unmarked_name_when_source_is_already_tagged(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

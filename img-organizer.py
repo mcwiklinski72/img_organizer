@@ -102,6 +102,15 @@ def _parse_creator_name(value: str) -> str:
     return value
 
 
+def _parse_yes_no(value: str) -> bool:
+    normalized = value.strip().casefold()
+    if normalized == "yes":
+        return True
+    if normalized == "no":
+        return False
+    raise argparse.ArgumentTypeError("expected YES or NO")
+
+
 def move_without_overwriting(source: Path, destination: Path) -> None:
     """Move a regular file without replacing an existing destination."""
     if os.name == "nt":
@@ -470,8 +479,12 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--dry-run",
-        action="store_true",
-        help="show planned moves without moving files or creating directories",
+        nargs="?",
+        const="YES",
+        default=False,
+        type=_parse_yes_no,
+        metavar="YES|NO",
+        help="show planned moves; if used without a value, YES is assumed",
     )
     parser.add_argument(
         "--verbose",

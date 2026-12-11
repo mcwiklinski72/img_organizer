@@ -69,7 +69,7 @@ dates.
 ## 5. Usage
 
 ```text
-python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose] [--creator-name CREATOR] [--remove-duplicated]
+python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run [YES|NO]] [--verbose] [--creator-name CREATOR] [--remove-duplicated]
 ```
 
 ### 5.1 Examples
@@ -85,7 +85,8 @@ Arguments and options:
 
 - `SOURCE_DIR` — source directory, scanned recursively
 - `DESTINATION_DIR` — destination root for organized images
-- `--dry-run` — show planned moves without moving files or creating folders
+- `--dry-run [YES|NO]` — show planned moves without moving files or creating
+  folders; if used without a value, `YES` is assumed. `NO` disables dry-run.
 - `--verbose` — also list successful moves and skipped non-image files
 - `--creator-name=CREATOR` — append `-CREATOR` before the extension of each
   destination filename
