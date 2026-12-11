@@ -41,20 +41,67 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
-    def test_move_falls_back_to_copy_when_windows_rejects_hard_links(self):
+    def test_reports_progress_after_each_100_successful_moves(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            for index in range(201):
+                (source / f"2026-03-12-{index}.jpg").write_bytes(b"image")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(output.getvalue().count("-- progress:"), 2)
+            self.assertIn("-- progress: 100 images moved", output.getvalue())
+            self.assertIn("-- progress: 200 images moved", output.getvalue())
+            self.assertIn(" - Moved: 201", output.getvalue())
+
+    def test_move_uses_windows_copy_without_attempting_a_hard_link(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             source = root / "source.jpg"
             destination = root / "destination.jpg"
             source.write_bytes(b"image data")
-            link_error = OSError(img_organizer.errno.EINVAL, "Incorrect function")
-            link_error.winerror = 1
 
-            with patch.object(img_organizer.os, "link", side_effect=link_error):
+            with patch.object(img_organizer.os, "name", "nt"), patch.object(
+                img_organizer.os,
+                "link",
+                side_effect=AssertionError("Windows must not attempt a hard link"),
+            ):
                 img_organizer.move_without_overwriting(source, destination)
 
             self.assertFalse(source.exists())
             self.assertEqual(destination.read_bytes(), b"image data")
+
+    def test_move_dispatches_to_the_platform_implementation(self):
+        source = Path("source.jpg")
+        destination = Path("destination.jpg")
+        implementations = (
+            (
+                "nt",
+                "_move_without_overwriting_windows",
+                "_move_without_overwriting_linux",
+            ),
+            (
+                "posix",
+                "_move_without_overwriting_linux",
+                "_move_without_overwriting_windows",
+            ),
+        )
+
+        for os_name, selected_name, other_name in implementations:
+            with self.subTest(os_name=os_name):
+                with patch.object(img_organizer.os, "name", os_name), patch.object(
+                    img_organizer, selected_name
+                ) as selected, patch.object(img_organizer, other_name) as other:
+                    img_organizer.move_without_overwriting(source, destination)
+
+                selected.assert_called_once_with(source, destination)
+                other.assert_not_called()
 
     def test_moves_images_reports_unrecognized_and_preserves_conflicts(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

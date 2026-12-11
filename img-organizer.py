@@ -23,6 +23,7 @@ IMAGE_EXTENSIONS = {
     ".webp",
 }
 DATE_PATTERN = re.compile(r"(?<!\d)(?:\d{4}-\d{2}-\d{2}|\d{8})(?!\d)")
+PROGRESS_INTERVAL = 100
 
 
 def display_path(path: Optional[os.PathLike]) -> str:
@@ -66,16 +67,24 @@ def date_from_filename(filename: str) -> Tuple[Optional[dt.date], str]:
 
 def move_without_overwriting(source: Path, destination: Path) -> None:
     """Move a regular file without replacing an existing destination."""
+    if os.name == "nt":
+        _move_without_overwriting_windows(source, destination)
+    else:
+        _move_without_overwriting_linux(source, destination)
+
+
+def _move_without_overwriting_windows(source: Path, destination: Path) -> None:
+    _copy_without_overwriting(source, destination)
+
+
+def _move_without_overwriting_linux(source: Path, destination: Path) -> None:
     try:
         os.link(source, destination, follow_symlinks=False)
     except FileExistsError:
         raise
     except OSError as link_error:
         # Use an exclusive copy when hard links are unavailable or cross filesystems.
-        if (
-            link_error.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP)
-            and getattr(link_error, "winerror", None) not in (1, 50)
-        ):
+        if link_error.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP):
             raise
         _copy_without_overwriting(source, destination)
     else:
@@ -224,6 +233,8 @@ def run(source: Path, destination: Path, dry_run: bool, verbose: bool) -> int:
                     )
                 else:
                     counts["moved"] += 1
+                    if counts["moved"] % PROGRESS_INTERVAL == 0:
+                        print(f"-- progress: {counts['moved']} images moved")
                     if verbose:
                         print(
                             f"MOVED: '{display_path(image_path)}' -> "

@@ -73,6 +73,10 @@ Arguments and options:
 - In dry-run mode, planned moves are printed with the `-- ` prefix.
 - Existing destination files are never overwritten. Conflicts are reported,
   and the source files remain in place.
+- A progress message is printed after every 100 successful moves.
+- On Windows, files are moved by copying to the destination and then removing
+  the source. On Linux, the script uses a hard link when possible and falls
+  back to copying when hard links are unavailable.
 - Reported paths are relative to the current working directory when possible.
 
 ## Report and exit codes
