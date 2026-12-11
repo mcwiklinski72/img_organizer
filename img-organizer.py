@@ -224,19 +224,30 @@ def run(
             file=sys.stderr,
         )
 
-    def report_existing_destination(source_path: Path, target_path: Path) -> None:
+    def report_existing_destinations(
+        source_path: Path, target_paths: List[Path]
+    ) -> None:
+        existing_target_paths = [
+            path for path in target_paths if os.path.lexists(path)
+        ]
         try:
-            is_duplicate = _destination_matches_source(source_path, target_path)
+            matches = [
+                _destination_matches_source(source_path, path)
+                for path in existing_target_paths
+            ]
         except OSError as error:
             counts["errors"] += 1
             print(
                 f"ERROR: Cannot compare '{display_path(source_path)}' with "
-                f"'{display_path(target_path)}': {error}",
+                f"existing destination: {error}",
                 file=sys.stderr,
             )
             return
 
-        if is_duplicate is True:
+        displayed_targets = ", ".join(
+            f"'{display_path(path)}'" for path in existing_target_paths
+        )
+        if matches and all(match is True for match in matches):
             counts["duplicates"] += 1
             if not remove_duplicated:
                 action = "source kept"
@@ -259,18 +270,21 @@ def run(
                     action = "removed source"
             print(
                 f"DUPLICATION: '{display_path(source_path)}' -> "
-                f"'{display_path(target_path)}': same name and content; {action}"
+                f"{displayed_targets}: same name and content; {action}"
             )
         else:
             counts["conflicts"] += 1
-            reason = (
-                "same name but different content"
-                if is_duplicate is False
-                else "destination is unavailable or not a regular file"
-            )
+            reasons = []
+            if any(match is False for match in matches):
+                reasons.append("same name but different content")
+            if any(match is None for match in matches):
+                reasons.append("destination unavailable or not a regular file")
+            if not matches:
+                reasons.append("destination disappeared before comparison")
             print(
                 f"CONFLICT: '{display_path(source_path)}' -> "
-                f"'{display_path(target_path)}': {reason}"
+                f"{displayed_targets or '<unknown destination>'}: "
+                f"{'; '.join(reasons)}"
             )
 
     def visit_files() -> None:
@@ -349,13 +363,23 @@ def run(
                     if matching_directories
                     else year_directory / date_name
                 )
-                target_name = image_path.name
+                target_names = [image_path.name]
                 if creator_name is not None:
-                    target_name = _filename_with_creator(target_name, creator_name)
-                target_path = target_directory / target_name
-                if os.path.lexists(target_path):
-                    report_existing_destination(image_path, target_path)
+                    creator_filename = _filename_with_creator(
+                        image_path.name, creator_name
+                    )
+                    if creator_filename not in target_names:
+                        target_names.append(creator_filename)
+                target_paths = [
+                    target_directory / target_name for target_name in target_names
+                ]
+                existing_target_paths = [
+                    path for path in target_paths if os.path.lexists(path)
+                ]
+                if existing_target_paths:
+                    report_existing_destinations(image_path, existing_target_paths)
                     continue
+                target_path = target_paths[-1]
 
                 if dry_run:
                     counts["would_move"] += 1
@@ -369,7 +393,7 @@ def run(
                     target_directory.mkdir(parents=True, exist_ok=True)
                     move_without_overwriting(image_path, target_path)
                 except FileExistsError:
-                    report_existing_destination(image_path, target_path)
+                    report_existing_destinations(image_path, target_paths)
                 except OSError as error:
                     counts["errors"] += 1
                     print(

@@ -41,6 +41,67 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_creator_name_checks_existing_original_filename(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2026-03-12-photo.jpg"
+            image.write_bytes(b"same content")
+            date_directory = destination / "2026" / "03-12"
+            date_directory.mkdir(parents=True)
+            original_target = date_directory / image.name
+            original_target.write_bytes(b"same content")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source,
+                    destination,
+                    False,
+                    False,
+                    creator_name="joanna",
+                )
+
+            self.assertEqual(result, 0)
+            self.assertTrue(image.exists())
+            self.assertTrue(original_target.exists())
+            self.assertFalse((date_directory / "2026-03-12-photo-joanna.jpg").exists())
+            self.assertIn("DUPLICATION:", output.getvalue())
+
+    def test_creator_name_conflict_on_either_candidate_prevents_duplicate_removal(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2026-03-12-photo.jpg"
+            image.write_bytes(b"same content")
+            date_directory = destination / "2026" / "03-12"
+            date_directory.mkdir(parents=True)
+            (date_directory / image.name).write_bytes(b"same content")
+            enhanced_target = date_directory / "2026-03-12-photo-joanna.jpg"
+            enhanced_target.write_bytes(b"different content")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source,
+                    destination,
+                    False,
+                    False,
+                    creator_name="joanna",
+                    remove_duplicated=True,
+                )
+
+            self.assertEqual(result, 1)
+            self.assertTrue(image.exists())
+            self.assertIn("CONFLICT:", output.getvalue())
+            self.assertIn("same name but different content", output.getvalue())
+            self.assertIn("2026-03-12-photo.jpg", output.getvalue())
+            self.assertIn("2026-03-12-photo-joanna.jpg", output.getvalue())
+
     def test_reuses_unique_existing_suffixed_date_folder(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

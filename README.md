@@ -96,8 +96,9 @@ Arguments and options:
   removals without deleting files.
 - When `--creator-name` is used, the creator name is added to the
   destination filename (for example, `photo.jpg` becomes `photo-joanna.jpg`).
-  If the name already ends in `-CREATOR`, it is not added again. Dry-run output
-  shows the resulting filename without changing files.
+  If the name already ends in `-CREATOR`, it is not added again. The script
+  checks both the original and creator-suffixed destination names before
+  moving. Dry-run output shows the resulting filename without changing files.
 - A progress message is printed after every 100 successful moves.
 - On Windows, files are moved by copying to the destination and then removing
   the source. On Linux, the script uses a hard link when possible and falls
