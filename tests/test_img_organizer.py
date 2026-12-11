@@ -41,6 +41,35 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_creator_name_checks_unmarked_name_when_source_is_already_tagged(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2024-05-26-joanna.jpg"
+            image.write_bytes(b"identical image content")
+            date_directory = destination / "2024" / "05-26 aux-name"
+            date_directory.mkdir(parents=True)
+            original_target = date_directory / "2024-05-26.jpg"
+            original_target.write_bytes(b"identical image content")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source,
+                    destination,
+                    False,
+                    False,
+                    creator_name="joanna",
+                )
+
+            self.assertEqual(result, 0)
+            self.assertTrue(image.exists())
+            self.assertTrue(original_target.exists())
+            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn("same name and content", output.getvalue())
+
     def test_creator_name_checks_existing_original_filename(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

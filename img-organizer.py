@@ -65,15 +65,31 @@ def date_from_filename(filename: str) -> Tuple[Optional[dt.date], str]:
     return None, "no supported date found in filename"
 
 
+def _creator_separator_index(stem: str, creator: str) -> Optional[int]:
+    creator_key = creator.casefold()
+    for index, character in enumerate(stem):
+        if character == "-" and stem[index + 1 :].casefold() == creator_key:
+            return index
+    return None
+
+
+def _filename_without_creator(filename: str, creator: str) -> str:
+    image_path = Path(filename)
+    separator_index = _creator_separator_index(image_path.stem, creator)
+    if separator_index is None:
+        return filename
+    return f"{image_path.stem[:separator_index]}{image_path.suffix}"
+
+
 def _filename_with_creator(filename: str, creator: str) -> str:
     image_path = Path(filename)
     stem = image_path.stem
-    creator_suffix = f"-{creator}"
-    if stem.casefold() == creator.casefold() or stem.casefold().endswith(
-        creator_suffix.casefold()
+    if (
+        stem.casefold() == creator.casefold()
+        or _creator_separator_index(stem, creator) is not None
     ):
         return filename
-    return f"{stem}{creator_suffix}{image_path.suffix}"
+    return f"{stem}-{creator}{image_path.suffix}"
 
 
 def _parse_creator_name(value: str) -> str:
@@ -365,9 +381,15 @@ def run(
                 )
                 target_names = [image_path.name]
                 if creator_name is not None:
-                    creator_filename = _filename_with_creator(
+                    original_filename = _filename_without_creator(
                         image_path.name, creator_name
                     )
+                    creator_filename = (
+                        image_path.name
+                        if original_filename != image_path.name
+                        else _filename_with_creator(image_path.name, creator_name)
+                    )
+                    target_names = [original_filename]
                     if creator_filename not in target_names:
                         target_names.append(creator_filename)
                 target_paths = [
