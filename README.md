@@ -1,6 +1,20 @@
 # Image Organizer
 
-## Overview
+## Table of contents
+
+1. [Overview](#1-overview)
+2. [Playground](#2-playground)
+3. [Requirements](#3-requirements)
+4. [Supported files and date formats](#4-supported-files-and-date-formats)
+5. [Usage](#5-usage)
+   - [5.1 Examples](#51-examples)
+6. [Behavior](#6-behavior)
+7. [Report and exit codes](#7-report-and-exit-codes)
+   - [7.1 Output prefixes](#71-output-prefixes)
+   - [7.2 Summary](#72-summary)
+   - [7.3 Exit codes](#73-exit-codes)
+
+## 1. Overview
 
 The `img-organizer.py` sorts images from a source directory and its subdirectories.
 It reads dates from filenames and moves recognized images into the destination
@@ -25,17 +39,17 @@ DESTINATION_DIR/2026/03-12/image-name.jpg
 The original filename is preserved. The script does not read EXIF metadata or
 filesystem timestamps.
 
-## Playground
+## 2. Playground
 
 Try the script with the sample files in the [playground](playground/README.md).
 Its README includes a dry-run command and describes the test cases.
 
-## Requirements
+## 3. Requirements
 
 - Python 3.8 or newer
 - No third-party packages required
 
-## Supported files and date formats
+## 4. Supported files and date formats
 
 Supported image extensions are `.jpg`, `.jpeg`, `.png`, `.heic`, `.tif`,
 `.tiff`, and `.webp` (case-insensitive).
@@ -52,13 +66,13 @@ An image is left in place and reported as unrecognized if its filename has no
 supported date, contains an invalid date, or contains multiple different valid
 dates.
 
-## Usage
+## 5. Usage
 
 ```text
 python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose] [--creator-name CREATOR] [--remove-duplicated]
 ```
 
-### Examples
+### 5.1 Examples
 
 ```bash
 python3 img-organizer.py "pic-origs/" "ig/" --dry-run
@@ -79,7 +93,7 @@ Arguments and options:
   same name and identical content
 - `--help` — show command-line help
 
-## Behavior
+## 6. Behavior
 
 - If the destination directory is inside the source directory, it is excluded
   from scanning.
@@ -89,13 +103,13 @@ Arguments and options:
 - Symbolic links and non-regular files are skipped.
 - Files with unsupported extensions are not moved.
 - Unrecognized images remain in their original locations. Their paths and
-  reasons are printed with the `!! ` prefix.
-- In dry-run mode, planned moves are printed with the `-- ` prefix.
+  reasons are printed with the `!!` prefix.
+- In dry-run mode, planned moves are printed with the `--` prefix.
 - Existing destination files are never overwritten. If the destination has the
-  same name and content, it is reported as `DUPLICATION`; if the name matches
-  but the content differs, it is reported as `CONFLICT`. Conflicts always leave
-  the source in place. Duplications leave the source in place unless
-  `--remove-duplicated` is used.
+  same name and content, it is reported with the `-d` prefix; if the name
+  matches but the content differs, it is reported with the `!c` prefix.
+  Conflicts leave the source in place. Duplications leave the source in place
+  unless `--remove-duplicated` is used.
 - With `--remove-duplicated`, identical source files are removed and each
   removal is logged. When combined with `--dry-run`, the script reports planned
   removals without deleting files.
@@ -110,13 +124,59 @@ Arguments and options:
   back to copying when hard links are unavailable.
 - Reported paths are relative to the current working directory when possible.
 
-## Report and exit codes
+## 7. Report and exit codes
 
-At the end, the script prints counts of moved, unrecognized, skipped, and
-duplicate files, conflicts, and errors. Duplications and conflicts are reported
-with details.
+### 7.1 Output prefixes
 
-Exit codes:
+- `!!` — the image date was unrecognized from the filename; the image stays in
+  the source.
+- `--` — a move planned during dry-run; no file is moved. `-- progress:`
+  reports progress after every 100 successful moves.
+- `-d` — the destination has the same name and content; reported as a
+  duplication.
+- `!c` — a same-name destination conflicts because its content differs or it
+  is unavailable/not a regular file.
+- `ERROR:` — an error prevented scanning, comparing, moving, or removing a file;
+  errors are written to stderr.
+- `MOVED:` — a successful move, printed only with `--verbose`.
+- `SKIPPED (non-image):` — a skipped non-image file, printed only with
+  `--verbose`.
+
+### 7.2 Summary
+
+At the end, the script prints counts of unrecognized, skipped, and duplicate
+files, conflicts, and errors. `dry-run = YES` shows planned moves instead of
+completed moves and omits actual duplicate removals. When
+`--remove-duplicated` is also set, it shows how many duplicates would be
+removed. `dry-run = NO` shows completed moves and actual duplicate removals.
+
+Example dry-run summary (assumes `--remove-duplicated` is set):
+
+```text
+Script summary (dry-run = YES):
+ - Would move: 3
+ - Unrecognized: 2
+ - Skipped (non-image): 1
+ - Duplications: 1
+ - Duplications to remove: 1
+ - Conflicts: 0
+ - Errors: 0
+```
+
+Example normal-run summary (assumes the duplicate was removed):
+
+```text
+Script summary (dry-run = NO):
+ - Moved: 3
+ - Unrecognized: 2
+ - Skipped (non-image): 1
+ - Duplications: 1
+ - Duplications removed: 1
+ - Conflicts: 0
+ - Errors: 0
+```
+
+### 7.3 Exit codes
 
 - `0` — completed without conflicts or errors (duplicates are informational)
 - `1` — a conflict or a scanning/moving error occurred

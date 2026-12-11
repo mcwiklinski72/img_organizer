@@ -67,7 +67,7 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue(image.exists())
             self.assertTrue(original_target.exists())
-            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn("-d ", output.getvalue())
             self.assertIn("same name and content", output.getvalue())
 
     def test_creator_name_checks_existing_original_filename(self):
@@ -97,7 +97,7 @@ class OrganizerTests(unittest.TestCase):
             self.assertTrue(image.exists())
             self.assertTrue(original_target.exists())
             self.assertFalse((date_directory / "2026-03-12-photo-joanna.jpg").exists())
-            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn("-d ", output.getvalue())
 
     def test_creator_name_conflict_on_either_candidate_prevents_duplicate_removal(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -126,7 +126,7 @@ class OrganizerTests(unittest.TestCase):
 
             self.assertEqual(result, 1)
             self.assertTrue(image.exists())
-            self.assertIn("CONFLICT:", output.getvalue())
+            self.assertIn("!c ", output.getvalue())
             self.assertIn("same name but different content", output.getvalue())
             self.assertIn("2026-03-12-photo.jpg", output.getvalue())
             self.assertIn("2026-03-12-photo-joanna.jpg", output.getvalue())
@@ -235,7 +235,7 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue(image.exists())
             self.assertEqual(target.read_bytes(), b"identical image content")
-            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn("-d ", output.getvalue())
             self.assertIn(" - Duplications: 1", output.getvalue())
             self.assertIn(" - Conflicts: 0", output.getvalue())
 
@@ -260,7 +260,7 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertFalse(image.exists())
             self.assertTrue(target.exists())
-            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn("-d ", output.getvalue())
             self.assertIn("removed source", output.getvalue())
             self.assertIn(" - Duplications removed: 1", output.getvalue())
 
@@ -289,8 +289,10 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue(image.exists())
             self.assertTrue(target.exists())
-            self.assertIn("would remove source (dry run)", output.getvalue())
+            self.assertIn("would remove source", output.getvalue())
             self.assertIn(" - Duplications to remove: 1", output.getvalue())
+            self.assertNotIn(" - Moved:", output.getvalue())
+            self.assertNotIn(" - Duplications removed:", output.getvalue())
 
     def test_creator_name_is_added_before_extension_and_not_duplicated(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -450,8 +452,9 @@ class OrganizerTests(unittest.TestCase):
             self.assertIn("Moved: 1", output.getvalue())
             self.assertIn("Unrecognized: 2", output.getvalue())
             self.assertIn("Skipped (non-image): 1", output.getvalue())
-            self.assertIn("CONFLICT:", output.getvalue())
+            self.assertIn("!c ", output.getvalue())
             self.assertIn("different content", output.getvalue())
+            self.assertIn("Script summary (dry-run = NO):", output.getvalue())
             self.assertIn("Conflicts: 1", output.getvalue())
 
     def test_dry_run_does_not_create_destination_or_move_files(self):
@@ -471,7 +474,10 @@ class OrganizerTests(unittest.TestCase):
             self.assertTrue(image.exists())
             self.assertFalse(destination.exists())
             self.assertIn("-- '", output.getvalue())
+            self.assertIn("Script summary (dry-run = YES):", output.getvalue())
             self.assertIn("Would move: 1", output.getvalue())
+            self.assertNotIn(" - Moved:", output.getvalue())
+            self.assertNotIn(" - Duplications removed:", output.getvalue())
             self.assertNotIn(f"'{source.resolve()}", output.getvalue())
             self.assertNotIn(f"'{destination.resolve()}", output.getvalue())
 

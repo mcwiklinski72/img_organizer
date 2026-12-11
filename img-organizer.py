@@ -269,7 +269,7 @@ def run(
                 action = "source kept"
             elif dry_run:
                 counts["duplicates_to_remove"] += 1
-                action = "would remove source (dry run)"
+                action = "would remove source"
             else:
                 try:
                     source_path.unlink()
@@ -285,7 +285,7 @@ def run(
                     counts["duplicates_removed"] += 1
                     action = "removed source"
             print(
-                f"DUPLICATION: '{display_path(source_path)}' -> "
+                f"-d '{display_path(source_path)}' -> "
                 f"{displayed_targets}: same name and content; {action}"
             )
         else:
@@ -298,7 +298,7 @@ def run(
             if not matches:
                 reasons.append("destination disappeared before comparison")
             print(
-                f"CONFLICT: '{display_path(source_path)}' -> "
+                f"!c '{display_path(source_path)}' -> "
                 f"{displayed_targets or '<unknown destination>'}: "
                 f"{'; '.join(reasons)}"
             )
@@ -437,16 +437,21 @@ def run(
     destination_is_nested = is_within(destination, source)
     visit_files()
 
-    print("Script summary:")
-    print(f" - Moved: {counts['moved']}")
+    dry_run_status = "YES" if dry_run else "NO"
+    print()
+    print(f"Script summary (dry-run = {dry_run_status}):")
     if dry_run:
         print(f" - Would move: {counts['would_move']}")
+    else:
+        print(f" - Moved: {counts['moved']}")
     print(f" - Unrecognized: {counts['unrecognized']}")
     print(f" - Skipped (non-image): {counts['skipped']}")
     print(f" - Duplications: {counts['duplicates']}")
-    print(f" - Duplications removed: {counts['duplicates_removed']}")
-    if dry_run and remove_duplicated:
-        print(f" - Duplications to remove: {counts['duplicates_to_remove']}")
+    if dry_run:
+        if remove_duplicated:
+            print(f" - Duplications to remove: {counts['duplicates_to_remove']}")
+    else:
+        print(f" - Duplications removed: {counts['duplicates_removed']}")
     print(f" - Conflicts: {counts['conflicts']}")
     print(f" - Errors: {counts['errors']}")
 
