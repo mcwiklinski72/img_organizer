@@ -44,7 +44,7 @@ dates.
 ## Usage
 
 ```text
-python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose] [--creator-name CREATOR]
+python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose] [--creator-name CREATOR] [--remove-duplicated]
 ```
 
 ### Examples
@@ -53,6 +53,7 @@ python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose] [--c
 python3 img-organizer.py "pic-origs/" "ig/" --dry-run
 python3 img-organizer.py "pic-origs/" "ig/"
 python3 img-organizer.py "pic-origs/" "ig/" --creator-name=joanna --dry-run
+python3 img-organizer.py "pic-origs/" "ig/" --remove-duplicated
 ```
 
 Arguments and options:
@@ -63,6 +64,8 @@ Arguments and options:
 - `--verbose` — also list successful moves and skipped non-image files
 - `--creator-name=CREATOR` — append `-CREATOR` before the extension of each
   destination filename
+- `--remove-duplicated` — remove the source file when the destination has the
+  same name and identical content
 - `--help` — show command-line help
 
 ## Behavior
@@ -74,8 +77,14 @@ Arguments and options:
 - Unrecognized images remain in their original locations. Their paths and
   reasons are printed with the `!! ` prefix.
 - In dry-run mode, planned moves are printed with the `-- ` prefix.
-- Existing destination files are never overwritten. Conflicts are reported,
-  and the source files remain in place.
+- Existing destination files are never overwritten. If the destination has the
+  same name and content, it is reported as `DUPLICATION`; if the name matches
+  but the content differs, it is reported as `CONFLICT`. Conflicts always leave
+  the source in place. Duplications leave the source in place unless
+  `--remove-duplicated` is used.
+- With `--remove-duplicated`, identical source files are removed and each
+  removal is logged. When combined with `--dry-run`, the script reports planned
+  removals without deleting files.
 - When `--creator-name` is used, the creator name is added to the
   destination filename (for example, `photo.jpg` becomes `photo-joanna.jpg`).
   If the name already ends in `-CREATOR`, it is not added again. Dry-run output
@@ -88,11 +97,12 @@ Arguments and options:
 
 ## Report and exit codes
 
-At the end, the script prints counts of moved, unrecognized, and skipped
-files, conflicts, and errors. Conflicts and errors are also reported with details.
+At the end, the script prints counts of moved, unrecognized, skipped, and
+duplicate files, conflicts, and errors. Duplications and conflicts are reported
+with details.
 
 Exit codes:
 
-- `0` — completed without conflicts or errors
+- `0` — completed without conflicts or errors (duplicates are informational)
 - `1` — a conflict or a scanning/moving error occurred
 - `2` — invalid arguments or input paths

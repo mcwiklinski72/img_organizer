@@ -147,6 +147,28 @@ def _copy_without_overwriting(source: Path, destination: Path) -> None:
         raise
 
 
+def _files_have_same_content(first: Path, second: Path) -> bool:
+    chunk_size = 1024 * 1024
+    with first.open("rb") as first_file, second.open("rb") as second_file:
+        while True:
+            first_chunk = first_file.read(chunk_size)
+            second_chunk = second_file.read(chunk_size)
+            if first_chunk != second_chunk:
+                return False
+            if not first_chunk:
+                return True
+
+
+def _destination_matches_source(source: Path, destination: Path) -> Optional[bool]:
+    try:
+        destination_stat = destination.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(destination_stat.st_mode):
+        return None
+    return _files_have_same_content(source, destination)
+
+
 def is_within(path: Path, parent: Path) -> bool:
     try:
         path.relative_to(parent)
@@ -161,12 +183,16 @@ def run(
     dry_run: bool,
     verbose: bool,
     creator_name: Optional[str] = None,
+    remove_duplicated: bool = False,
 ) -> int:
     counts: Dict[str, int] = {
         "moved": 0,
         "would_move": 0,
         "unrecognized": 0,
         "skipped": 0,
+        "duplicates": 0,
+        "duplicates_removed": 0,
+        "duplicates_to_remove": 0,
         "conflicts": 0,
         "errors": 0,
     }
@@ -177,6 +203,55 @@ def run(
             f"ERROR: Cannot scan '{display_path(error.filename)}': {error}",
             file=sys.stderr,
         )
+
+    def report_existing_destination(source_path: Path, target_path: Path) -> None:
+        try:
+            is_duplicate = _destination_matches_source(source_path, target_path)
+        except OSError as error:
+            counts["errors"] += 1
+            print(
+                f"ERROR: Cannot compare '{display_path(source_path)}' with "
+                f"'{display_path(target_path)}': {error}",
+                file=sys.stderr,
+            )
+            return
+
+        if is_duplicate is True:
+            counts["duplicates"] += 1
+            if not remove_duplicated:
+                action = "source kept"
+            elif dry_run:
+                counts["duplicates_to_remove"] += 1
+                action = "would remove source (dry run)"
+            else:
+                try:
+                    source_path.unlink()
+                except OSError as error:
+                    counts["errors"] += 1
+                    print(
+                        f"ERROR: Cannot remove duplicate "
+                        f"'{display_path(source_path)}': {error}",
+                        file=sys.stderr,
+                    )
+                    action = "source not removed"
+                else:
+                    counts["duplicates_removed"] += 1
+                    action = "removed source"
+            print(
+                f"DUPLICATION: '{display_path(source_path)}' -> "
+                f"'{display_path(target_path)}': same name and content; {action}"
+            )
+        else:
+            counts["conflicts"] += 1
+            reason = (
+                "same name but different content"
+                if is_duplicate is False
+                else "destination is unavailable or not a regular file"
+            )
+            print(
+                f"CONFLICT: '{display_path(source_path)}' -> "
+                f"'{display_path(target_path)}': {reason}"
+            )
 
     def visit_files() -> None:
         for root, directories, filenames in os.walk(
@@ -227,12 +302,7 @@ def run(
                     target_name = _filename_with_creator(target_name, creator_name)
                 target_path = target_directory / target_name
                 if os.path.lexists(target_path):
-                    counts["conflicts"] += 1
-                    print(
-                        f"CONFLICT: '{display_path(image_path)}' -> "
-                        f"'{display_path(target_path)}': "
-                        "destination already exists"
-                    )
+                    report_existing_destination(image_path, target_path)
                     continue
 
                 if dry_run:
@@ -247,12 +317,7 @@ def run(
                     target_directory.mkdir(parents=True, exist_ok=True)
                     move_without_overwriting(image_path, target_path)
                 except FileExistsError:
-                    counts["conflicts"] += 1
-                    print(
-                        f"CONFLICT: '{display_path(image_path)}' -> "
-                        f"'{display_path(target_path)}': "
-                        "destination already exists"
-                    )
+                    report_existing_destination(image_path, target_path)
                 except OSError as error:
                     counts["errors"] += 1
                     print(
@@ -280,6 +345,10 @@ def run(
         print(f" - Would move: {counts['would_move']}")
     print(f" - Unrecognized: {counts['unrecognized']}")
     print(f" - Skipped (non-image): {counts['skipped']}")
+    print(f" - Duplications: {counts['duplicates']}")
+    print(f" - Duplications removed: {counts['duplicates_removed']}")
+    if dry_run and remove_duplicated:
+        print(f" - Duplications to remove: {counts['duplicates_to_remove']}")
     print(f" - Conflicts: {counts['conflicts']}")
     print(f" - Errors: {counts['errors']}")
 
@@ -312,6 +381,11 @@ def parse_arguments() -> argparse.Namespace:
         type=_parse_creator_name,
         help="append CREATOR to image filenames unless it is already the final part",
     )
+    parser.add_argument(
+        "--remove-duplicated",
+        action="store_true",
+        help="remove source images when the destination has identical content",
+    )
     args = parser.parse_args()
 
     if args.SOURCE_DIR.is_symlink():
@@ -343,6 +417,7 @@ def main() -> int:
         args.dry_run,
         args.verbose,
         args.creator_name,
+        args.remove_duplicated,
     )
 
 

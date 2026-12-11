@@ -41,6 +41,82 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_identical_existing_destination_is_reported_as_duplication(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2026-03-12-photo.jpg"
+            image.write_bytes(b"identical image content")
+            target = destination / "2026" / "03-12" / image.name
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"identical image content")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 0)
+            self.assertTrue(image.exists())
+            self.assertEqual(target.read_bytes(), b"identical image content")
+            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn(" - Duplications: 1", output.getvalue())
+            self.assertIn(" - Conflicts: 0", output.getvalue())
+
+    def test_remove_duplicated_removes_and_logs_identical_source(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2026-03-12-photo.jpg"
+            image.write_bytes(b"identical image content")
+            target = destination / "2026" / "03-12" / image.name
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"identical image content")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source, destination, False, False, remove_duplicated=True
+                )
+
+            self.assertEqual(result, 0)
+            self.assertFalse(image.exists())
+            self.assertTrue(target.exists())
+            self.assertIn("DUPLICATION:", output.getvalue())
+            self.assertIn("removed source", output.getvalue())
+            self.assertIn(" - Duplications removed: 1", output.getvalue())
+
+    def test_remove_duplicated_dry_run_keeps_source_and_logs_planned_removal(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2026-03-12-photo.jpg"
+            image.write_bytes(b"identical image content")
+            target = destination / "2026" / "03-12" / image.name
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"identical image content")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source,
+                    destination,
+                    True,
+                    False,
+                    remove_duplicated=True,
+                )
+
+            self.assertEqual(result, 0)
+            self.assertTrue(image.exists())
+            self.assertTrue(target.exists())
+            self.assertIn("would remove source (dry run)", output.getvalue())
+            self.assertIn(" - Duplications to remove: 1", output.getvalue())
+
     def test_creator_name_is_added_before_extension_and_not_duplicated(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -182,7 +258,9 @@ class OrganizerTests(unittest.TestCase):
 
             output = StringIO()
             with redirect_stdout(output):
-                result = img_organizer.run(source, destination, False, False)
+                result = img_organizer.run(
+                    source, destination, False, False, remove_duplicated=True
+                )
 
             self.assertEqual(result, 1)
             self.assertEqual(
@@ -190,12 +268,15 @@ class OrganizerTests(unittest.TestCase):
                 "movable",
             )
             self.assertTrue(conflict.exists())
+            self.assertEqual(conflict.read_text(), "source copy")
             self.assertEqual(conflict_target.read_text(), "existing copy")
             self.assertTrue(invalid.exists())
             self.assertTrue(ambiguous.exists())
             self.assertIn("Moved: 1", output.getvalue())
             self.assertIn("Unrecognized: 2", output.getvalue())
             self.assertIn("Skipped (non-image): 1", output.getvalue())
+            self.assertIn("CONFLICT:", output.getvalue())
+            self.assertIn("different content", output.getvalue())
             self.assertIn("Conflicts: 1", output.getvalue())
 
     def test_dry_run_does_not_create_destination_or_move_files(self):
