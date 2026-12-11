@@ -41,6 +41,63 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_creator_name_is_added_before_extension_and_not_duplicated(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            (source / "2026-03-12-photo.jpg").write_bytes(b"photo")
+            (source / "2026-03-12-other-CREATOR.JPG").write_bytes(b"already tagged")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source,
+                    destination,
+                    False,
+                    False,
+                    creator_name="creator",
+                )
+
+            self.assertEqual(result, 0)
+            target_directory = destination / "2026" / "03-12"
+            self.assertEqual(
+                (target_directory / "2026-03-12-photo-creator.jpg").read_bytes(),
+                b"photo",
+            )
+            self.assertEqual(
+                (target_directory / "2026-03-12-other-CREATOR.JPG").read_bytes(),
+                b"already tagged",
+            )
+
+    def test_creator_name_is_included_in_dry_run_target(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "20260312-photo.png"
+            image.write_bytes(b"photo")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(
+                    source,
+                    destination,
+                    True,
+                    False,
+                    creator_name="creator",
+                )
+
+            self.assertEqual(result, 0)
+            self.assertIn(
+                "2026/03-12/20260312-photo-creator.png",
+                output.getvalue().replace("\\", "/"),
+            )
+            self.assertTrue(image.exists())
+            self.assertFalse(destination.exists())
+
     def test_reports_progress_after_each_100_successful_moves(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

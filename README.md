@@ -44,7 +44,7 @@ dates.
 ## Usage
 
 ```text
-python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose]
+python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose] [--creator-name CREATOR]
 ```
 
 ### Examples
@@ -52,6 +52,7 @@ python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose]
 ```bash
 python3 img-organizer.py "pic-origs/" "ig/" --dry-run
 python3 img-organizer.py "pic-origs/" "ig/"
+python3 img-organizer.py "pic-origs/" "ig/" --creator-name=joanna --dry-run
 ```
 
 Arguments and options:
@@ -60,6 +61,8 @@ Arguments and options:
 - `DESTINATION_DIR` — destination root for organized images
 - `--dry-run` — show planned moves without moving files or creating folders
 - `--verbose` — also list successful moves and skipped non-image files
+- `--creator-name=CREATOR` — append `-CREATOR` before the extension of each
+  destination filename
 - `--help` — show command-line help
 
 ## Behavior
@@ -73,6 +76,10 @@ Arguments and options:
 - In dry-run mode, planned moves are printed with the `-- ` prefix.
 - Existing destination files are never overwritten. Conflicts are reported,
   and the source files remain in place.
+- When `--creator-name` is used, the creator name is added to the
+  destination filename (for example, `photo.jpg` becomes `photo-joanna.jpg`).
+  If the name already ends in `-CREATOR`, it is not added again. Dry-run output
+  shows the resulting filename without changing files.
 - A progress message is printed after every 100 successful moves.
 - On Windows, files are moved by copying to the destination and then removing
   the source. On Linux, the script uses a hard link when possible and falls
@@ -82,8 +89,7 @@ Arguments and options:
 ## Report and exit codes
 
 At the end, the script prints counts of moved, unrecognized, and skipped
-files, conflicts, and errors. Conflicts and errors are also reported with
-details.
+files, conflicts, and errors. Conflicts and errors are also reported with details.
 
 Exit codes:
 

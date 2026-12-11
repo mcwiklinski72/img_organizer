@@ -65,6 +65,27 @@ def date_from_filename(filename: str) -> Tuple[Optional[dt.date], str]:
     return None, "no supported date found in filename"
 
 
+def _filename_with_creator(filename: str, creator: str) -> str:
+    image_path = Path(filename)
+    stem = image_path.stem
+    creator_suffix = f"-{creator}"
+    if stem.casefold() == creator.casefold() or stem.casefold().endswith(
+        creator_suffix.casefold()
+    ):
+        return filename
+    return f"{stem}{creator_suffix}{image_path.suffix}"
+
+
+def _parse_creator_name(value: str) -> str:
+    if not value or value.isspace():
+        raise argparse.ArgumentTypeError("creator name must not be empty")
+    if any(ord(character) < 32 or character in '<>:"/\\|?*' for character in value):
+        raise argparse.ArgumentTypeError(
+            "creator name contains characters that cannot be used in a filename"
+        )
+    return value
+
+
 def move_without_overwriting(source: Path, destination: Path) -> None:
     """Move a regular file without replacing an existing destination."""
     if os.name == "nt":
@@ -134,7 +155,13 @@ def is_within(path: Path, parent: Path) -> bool:
         return False
 
 
-def run(source: Path, destination: Path, dry_run: bool, verbose: bool) -> int:
+def run(
+    source: Path,
+    destination: Path,
+    dry_run: bool,
+    verbose: bool,
+    creator_name: Optional[str] = None,
+) -> int:
     counts: Dict[str, int] = {
         "moved": 0,
         "would_move": 0,
@@ -195,7 +222,10 @@ def run(source: Path, destination: Path, dry_run: bool, verbose: bool) -> int:
                 target_directory = destination / str(image_date.year) / (
                     f"{image_date.month:02d}-{image_date.day:02d}"
                 )
-                target_path = target_directory / image_path.name
+                target_name = image_path.name
+                if creator_name is not None:
+                    target_name = _filename_with_creator(target_name, creator_name)
+                target_path = target_directory / target_name
                 if os.path.lexists(target_path):
                     counts["conflicts"] += 1
                     print(
@@ -276,6 +306,12 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="also list successful moves and skipped non-image files",
     )
+    parser.add_argument(
+        "--creator-name",
+        metavar="CREATOR",
+        type=_parse_creator_name,
+        help="append CREATOR to image filenames unless it is already the final part",
+    )
     args = parser.parse_args()
 
     if args.SOURCE_DIR.is_symlink():
@@ -306,6 +342,7 @@ def main() -> int:
         args.DESTINATION_DIR,
         args.dry_run,
         args.verbose,
+        args.creator_name,
     )
 
 
