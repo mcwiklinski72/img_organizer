@@ -10,6 +10,12 @@ directory using this folder structure:
 DESTINATION_DIR/YYYY/MM-DD/
 ```
 
+If `DESTINATION_DIR/YYYY/` already contains a uniquely matching directory such
+as `MM-DD aux-name/`, the script reuses it instead of creating `MM-DD/`. An
+existing exact `MM-DD/` directory takes precedence. If multiple suffixed
+directories match the same date, the script reports an error and leaves the
+image in place.
+
 For example, an image '20260312-image-name.jpg' is moved to:
 
 ```text
@@ -72,6 +78,9 @@ Arguments and options:
 
 - If the destination directory is inside the source directory, it is excluded
   from scanning.
+- For each date, an existing exact `MM-DD/` folder is preferred. If none exists,
+  a unique existing `MM-DD .../` folder is reused; if several match, the script
+  reports an error instead of choosing one.
 - Symbolic links and non-regular files are skipped.
 - Files with unsupported extensions are not moved.
 - Unrecognized images remain in their original locations. Their paths and

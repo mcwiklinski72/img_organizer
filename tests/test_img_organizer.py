@@ -1,7 +1,7 @@
 import importlib.util
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -41,6 +41,91 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_reuses_unique_existing_suffixed_date_folder(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2024-05-26-photo.jpg"
+            image.write_bytes(b"photo")
+            named_date_directory = destination / "2024" / "05-26 aux-name"
+            named_date_directory.mkdir(parents=True)
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                (named_date_directory / image.name).read_bytes(), b"photo"
+            )
+            self.assertFalse((destination / "2024" / "05-26").exists())
+
+    def test_exact_date_folder_takes_precedence_over_suffixed_folder(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2024-05-26-photo.jpg"
+            image.write_bytes(b"photo")
+            exact_directory = destination / "2024" / "05-26"
+            named_date_directory = destination / "2024" / "05-26 aux-name"
+            exact_directory.mkdir(parents=True)
+            named_date_directory.mkdir()
+
+            with redirect_stdout(StringIO()):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 0)
+            self.assertTrue((exact_directory / image.name).exists())
+            self.assertFalse((named_date_directory / image.name).exists())
+
+    def test_ambiguous_suffixed_date_folders_report_error_without_moving(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2024-05-26-photo.jpg"
+            image.write_bytes(b"photo")
+            year_directory = destination / "2024"
+            (year_directory / "05-26 aux-name").mkdir(parents=True)
+            (year_directory / "05-26 other-name").mkdir()
+
+            error_output = StringIO()
+            with redirect_stdout(StringIO()), redirect_stderr(error_output):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 1)
+            self.assertTrue(image.exists())
+            self.assertFalse((year_directory / "05-26").exists())
+            self.assertIn("Multiple destination folders match", error_output.getvalue())
+
+    def test_dry_run_uses_unique_existing_suffixed_date_folder(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "2024-05-26-photo.jpg"
+            image.write_bytes(b"photo")
+            named_date_directory = destination / "2024" / "05-26 aux-name"
+            named_date_directory.mkdir(parents=True)
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, True, False)
+
+            self.assertEqual(result, 0)
+            self.assertIn(
+                "2024/05-26 aux-name/2024-05-26-photo.jpg",
+                output.getvalue().replace("\\", "/"),
+            )
+            self.assertTrue(image.exists())
+            self.assertFalse((destination / "2024" / "05-26").exists())
+
     def test_identical_existing_destination_is_reported_as_duplication(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

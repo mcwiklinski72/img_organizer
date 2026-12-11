@@ -10,7 +10,7 @@ import shutil
 import stat
 import sys
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 IMAGE_EXTENSIONS = {
@@ -177,6 +177,26 @@ def is_within(path: Path, parent: Path) -> bool:
         return False
 
 
+def _existing_date_directories(year_directory: Path, date_name: str) -> List[Path]:
+    exact_directory = year_directory / date_name
+    if exact_directory.is_dir():
+        return [exact_directory]
+
+    try:
+        return sorted(
+            (
+                path
+                for path in year_directory.iterdir()
+                if path.name.startswith(f"{date_name} ")
+                and path.is_dir()
+                and not path.is_symlink()
+            ),
+            key=lambda path: path.name.casefold(),
+        )
+    except FileNotFoundError:
+        return []
+
+
 def run(
     source: Path,
     destination: Path,
@@ -254,6 +274,7 @@ def run(
             )
 
     def visit_files() -> None:
+        date_directories: Dict[dt.date, List[Path]] = {}
         for root, directories, filenames in os.walk(
             source, topdown=True, followlinks=False, onerror=report_walk_error
         ):
@@ -294,8 +315,39 @@ def run(
                     print(f"!! '{display_path(image_path)}': {reason}")
                     continue
 
-                target_directory = destination / str(image_date.year) / (
-                    f"{image_date.month:02d}-{image_date.day:02d}"
+                year_directory = destination / str(image_date.year)
+                date_name = f"{image_date.month:02d}-{image_date.day:02d}"
+                if image_date not in date_directories:
+                    try:
+                        date_directories[image_date] = _existing_date_directories(
+                            year_directory, date_name
+                        )
+                    except OSError as error:
+                        counts["errors"] += 1
+                        print(
+                            f"ERROR: Cannot inspect destination folders in "
+                            f"'{display_path(year_directory)}': {error}",
+                            file=sys.stderr,
+                        )
+                        continue
+
+                matching_directories = date_directories[image_date]
+                if len(matching_directories) > 1:
+                    counts["errors"] += 1
+                    names = ", ".join(
+                        f"'{directory.name}'" for directory in matching_directories
+                    )
+                    print(
+                        f"ERROR: Multiple destination folders match "
+                        f"{image_date.isoformat()} in "
+                        f"'{display_path(year_directory)}': {names}",
+                        file=sys.stderr,
+                    )
+                    continue
+                target_directory = (
+                    matching_directories[0]
+                    if matching_directories
+                    else year_directory / date_name
                 )
                 target_name = image_path.name
                 if creator_name is not None:
