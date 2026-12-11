@@ -1,0 +1,122 @@
+import importlib.util
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+
+
+SCRIPT_PATH = Path(__file__).resolve().parents[1] / "img-organizer.py"
+SPEC = importlib.util.spec_from_file_location("img_organizer", SCRIPT_PATH)
+img_organizer = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(img_organizer)
+
+
+class DateFromFilenameTests(unittest.TestCase):
+    def test_parses_compact_and_separated_dates(self):
+        self.assertEqual(
+            img_organizer.date_from_filename("IMG_20261211_123456.jpg")[0],
+            img_organizer.dt.date(2026, 12, 11),
+        )
+        self.assertEqual(
+            img_organizer.date_from_filename("photo-2026-03-12.jpg")[0],
+            img_organizer.dt.date(2026, 3, 12),
+        )
+
+    def test_rejects_invalid_and_ambiguous_dates(self):
+        invalid, invalid_reason = img_organizer.date_from_filename("20240230.jpg")
+        ambiguous, ambiguous_reason = img_organizer.date_from_filename(
+            "2024-01-01_2024-01-02.jpg"
+        )
+        valid_and_invalid, mixed_reason = img_organizer.date_from_filename(
+            "2024-01-01_20240230.jpg"
+        )
+        self.assertIsNone(invalid)
+        self.assertIn("invalid date", invalid_reason)
+        self.assertIsNone(ambiguous)
+        self.assertIn("multiple different dates", ambiguous_reason)
+        self.assertIsNone(valid_and_invalid)
+        self.assertIn("invalid date", mixed_reason)
+
+
+class OrganizerTests(unittest.TestCase):
+    def test_moves_images_reports_unrecognized_and_preserves_conflicts(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+
+            movable = source / "2026-03-12-trip.JPG"
+            movable.write_text("movable")
+            conflict = source / "IMG_20261211_123456.jpg"
+            conflict.write_text("source copy")
+            conflict_target = destination / "2026" / "12-11" / conflict.name
+            conflict_target.parent.mkdir(parents=True)
+            conflict_target.write_text("existing copy")
+            invalid = source / "20240230.jpg"
+            invalid.write_text("invalid date")
+            ambiguous = source / "2024-01-01_2024-01-02.jpg"
+            ambiguous.write_text("ambiguous date")
+            (source / "notes.txt").write_text("not an image")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 1)
+            self.assertEqual(
+                (destination / "2026" / "03-12" / movable.name).read_text(),
+                "movable",
+            )
+            self.assertTrue(conflict.exists())
+            self.assertEqual(conflict_target.read_text(), "existing copy")
+            self.assertTrue(invalid.exists())
+            self.assertTrue(ambiguous.exists())
+            self.assertIn("Moved: 1", output.getvalue())
+            self.assertIn("Unrecognized: 2", output.getvalue())
+            self.assertIn("Skipped (non-image): 1", output.getvalue())
+            self.assertIn("Conflicts: 1", output.getvalue())
+
+    def test_dry_run_does_not_create_destination_or_move_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = root / "destination"
+            source.mkdir()
+            image = source / "20260312.jpg"
+            image.write_text("image")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, True, False)
+
+            self.assertEqual(result, 0)
+            self.assertTrue(image.exists())
+            self.assertFalse(destination.exists())
+            self.assertIn("-- '", output.getvalue())
+            self.assertIn("Would move: 1", output.getvalue())
+            self.assertNotIn(f"'{source.resolve()}", output.getvalue())
+            self.assertNotIn(f"'{destination.resolve()}", output.getvalue())
+
+    def test_nested_destination_is_not_scanned(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source"
+            destination = source / "organized"
+            nested_image = destination / "2026" / "03-12" / "20260312.jpg"
+            nested_image.parent.mkdir(parents=True)
+            nested_image.write_text("already organized")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = img_organizer.run(source, destination, False, False)
+
+            self.assertEqual(result, 0)
+            self.assertTrue(nested_image.exists())
+            self.assertIn("Moved: 0", output.getvalue())
+            self.assertIn("Unrecognized: 0", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

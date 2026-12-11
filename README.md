@@ -1,2 +1,88 @@
-# img_organizer
-The `img-organizer.py` sorts images from a source directory and its subdirectories. It reads dates from filenames and moves recognized images into the destination directory: `DESTINATION_DIR/YYYY/MM-DD/`
+# Image Organizer
+
+## Overview
+
+The `img-organizer.py` sorts images from a source directory and its subdirectories.
+It reads dates from filenames and moves recognized images into the destination
+directory using this folder structure:
+
+```text
+DESTINATION_DIR/YYYY/MM-DD/
+```
+
+For example, an image '20260312-image-name.jpg' is moved to:
+
+```text
+DESTINATION_DIR/2026/03-12/image-name.jpg
+```
+
+The original filename is preserved. The script does not read EXIF metadata or
+filesystem timestamps.
+
+## Requirements
+
+- Python 3.8 or newer
+- No third-party packages required
+
+## Supported files and date formats
+
+Supported image extensions are `.jpg`, `.jpeg`, `.png`, `.heic`, `.tif`,
+`.tiff`, and `.webp` (case-insensitive).
+
+Dates are recognized in `YYYY-MM-DD` and `YYYYMMDD` formats anywhere in the
+filename. For example:
+
+```text
+2026-03-12-trip.jpg
+IMG_20260312_120000.jpg
+```
+
+An image is left in place and reported as unrecognized if its filename has no
+supported date, contains an invalid date, or contains multiple different valid
+dates.
+
+## Usage
+
+```text
+python3 img-organizer.py SOURCE_DIR DESTINATION_DIR [--dry-run] [--verbose]
+```
+
+### Examples
+
+```bash
+python3 img-organizer.py "pic-origs/" "ig/" --dry-run
+python3 img-organizer.py "pic-origs/" "ig/"
+```
+
+Arguments and options:
+
+- `SOURCE_DIR` — source directory, scanned recursively
+- `DESTINATION_DIR` — destination root for organized images
+- `--dry-run` — show planned moves without moving files or creating folders
+- `--verbose` — also list successful moves and skipped non-image files
+- `--help` — show command-line help
+
+## Behavior
+
+- If the destination directory is inside the source directory, it is excluded
+  from scanning.
+- Symbolic links and non-regular files are skipped.
+- Files with unsupported extensions are not moved.
+- Unrecognized images remain in their original locations. Their paths and
+  reasons are printed with the `!! ` prefix.
+- In dry-run mode, planned moves are printed with the `-- ` prefix.
+- Existing destination files are never overwritten. Conflicts are reported,
+  and the source files remain in place.
+- Reported paths are relative to the current working directory when possible.
+
+## Report and exit codes
+
+At the end, the script prints counts of moved, unrecognized, and skipped
+files, conflicts, and errors. Conflicts and errors are also reported with
+details.
+
+Exit codes:
+
+- `0` — completed without conflicts or errors
+- `1` — a conflict or a scanning/moving error occurred
+- `2` — invalid arguments or input paths

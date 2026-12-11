@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Move images into date-based folders using dates found in their filenames."""
+
+import argparse
+import datetime as dt
+import errno
+import os
+import re
+import shutil
+import stat
+import sys
+from pathlib import Path
+from typing import Dict, Optional, Tuple
+
+
+IMAGE_EXTENSIONS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".heic",
+    ".tif",
+    ".tiff",
+    ".webp",
+}
+DATE_PATTERN = re.compile(r"(?<!\d)(?:\d{4}-\d{2}-\d{2}|\d{8})(?!\d)")
+
+
+def display_path(path: Optional[os.PathLike]) -> str:
+    if path is None:
+        return "<unknown>"
+    path_string = os.fsdecode(path)
+    try:
+        return os.path.relpath(path_string, os.getcwd())
+    except ValueError:
+        return path_string
+
+
+def date_from_filename(filename: str) -> Tuple[Optional[dt.date], str]:
+    """Return a unique valid date in a filename, or a reason it was not found."""
+    candidates = DATE_PATTERN.findall(filename)
+    if not candidates:
+        return None, "no supported date found in filename"
+
+    dates = set()
+    invalid_candidates = []
+    for candidate in candidates:
+        try:
+            if "-" in candidate:
+                parsed = dt.date.fromisoformat(candidate)
+            else:
+                parsed = dt.date(
+                    int(candidate[:4]), int(candidate[4:6]), int(candidate[6:8])
+                )
+            dates.add(parsed)
+        except ValueError:
+            invalid_candidates.append(candidate)
+
+    if len(dates) > 1:
+        return None, "multiple different dates found in filename"
+    if invalid_candidates:
+        return None, f"invalid date in filename: {', '.join(invalid_candidates)}"
+    if dates:
+        return next(iter(dates)), ""
+    return None, "no supported date found in filename"
+
+
+def move_without_overwriting(source: Path, destination: Path) -> None:
+    """Move a regular file without replacing an existing destination."""
+    try:
+        os.link(source, destination, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError as link_error:
+        # A hard link cannot cross filesystems; use an exclusive copy in that case.
+        if link_error.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP):
+            raise
+        _copy_without_overwriting(source, destination)
+    else:
+        try:
+            source.unlink()
+        except OSError as unlink_error:
+            try:
+                destination.unlink()
+            except OSError as cleanup_error:
+                raise OSError(
+                    f"{unlink_error}; could not remove destination link: {cleanup_error}"
+                ) from unlink_error
+            raise
+
+
+def _copy_without_overwriting(source: Path, destination: Path) -> None:
+    mode = stat.S_IMODE(source.stat().st_mode)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    descriptor = os.open(destination, flags, mode)
+    try:
+        with source.open("rb") as source_file, os.fdopen(
+            descriptor, "wb"
+        ) as destination_file:
+            descriptor = -1
+            shutil.copyfileobj(source_file, destination_file)
+        shutil.copystat(source, destination, follow_symlinks=False)
+        source.unlink()
+    except OSError as error:
+        if descriptor != -1:
+            os.close(descriptor)
+        try:
+            destination.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as cleanup_error:
+            raise OSError(
+                f"{error}; could not remove incomplete destination: {cleanup_error}"
+            ) from error
+        raise
+
+
+def is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def run(source: Path, destination: Path, dry_run: bool, verbose: bool) -> int:
+    counts: Dict[str, int] = {
+        "moved": 0,
+        "would_move": 0,
+        "unrecognized": 0,
+        "skipped": 0,
+        "conflicts": 0,
+        "errors": 0,
+    }
+
+    def report_walk_error(error: OSError) -> None:
+        counts["errors"] += 1
+        print(
+            f"ERROR: Cannot scan '{display_path(error.filename)}': {error}",
+            file=sys.stderr,
+        )
+
+    def visit_files() -> None:
+        for root, directories, filenames in os.walk(
+            source, topdown=True, followlinks=False, onerror=report_walk_error
+        ):
+            root_path = Path(root)
+            directories[:] = [
+                name
+                for name in directories
+                if not (root_path / name).is_symlink()
+                and not (
+                    destination_is_nested
+                    and is_within((root_path / name).resolve(), destination)
+                )
+            ]
+
+            for name in filenames:
+                image_path = root_path / name
+                try:
+                    file_stat = image_path.lstat()
+                except OSError as error:
+                    counts["errors"] += 1
+                    print(
+                        f"ERROR: Cannot inspect '{display_path(image_path)}': {error}",
+                        file=sys.stderr,
+                    )
+                    continue
+
+                if not stat.S_ISREG(file_stat.st_mode):
+                    continue
+                if image_path.suffix.lower() not in IMAGE_EXTENSIONS:
+                    counts["skipped"] += 1
+                    if verbose:
+                        print(f"SKIPPED (non-image): '{display_path(image_path)}'")
+                    continue
+
+                image_date, reason = date_from_filename(image_path.name)
+                if image_date is None:
+                    counts["unrecognized"] += 1
+                    print(f"!! '{display_path(image_path)}': {reason}")
+                    continue
+
+                target_directory = destination / str(image_date.year) / (
+                    f"{image_date.month:02d}-{image_date.day:02d}"
+                )
+                target_path = target_directory / image_path.name
+                if os.path.lexists(target_path):
+                    counts["conflicts"] += 1
+                    print(
+                        f"CONFLICT: '{display_path(image_path)}' -> "
+                        f"'{display_path(target_path)}': "
+                        "destination already exists"
+                    )
+                    continue
+
+                if dry_run:
+                    counts["would_move"] += 1
+                    print(
+                        f"-- '{display_path(image_path)}' -> "
+                        f"'{display_path(target_path)}'"
+                    )
+                    continue
+
+                try:
+                    target_directory.mkdir(parents=True, exist_ok=True)
+                    move_without_overwriting(image_path, target_path)
+                except FileExistsError:
+                    counts["conflicts"] += 1
+                    print(
+                        f"CONFLICT: '{display_path(image_path)}' -> "
+                        f"'{display_path(target_path)}': "
+                        "destination already exists"
+                    )
+                except OSError as error:
+                    counts["errors"] += 1
+                    print(
+                        f"ERROR: Cannot move '{display_path(image_path)}' to "
+                        f"'{display_path(target_path)}': "
+                        f"{error}",
+                        file=sys.stderr,
+                    )
+                else:
+                    counts["moved"] += 1
+                    if verbose:
+                        print(
+                            f"MOVED: '{display_path(image_path)}' -> "
+                            f"'{display_path(target_path)}'"
+                        )
+
+    destination_is_nested = is_within(destination, source)
+    visit_files()
+
+    print("Script summary:")
+    print(f" - Moved: {counts['moved']}")
+    if dry_run:
+        print(f" - Would move: {counts['would_move']}")
+    print(f" - Unrecognized: {counts['unrecognized']}")
+    print(f" - Skipped (non-image): {counts['skipped']}")
+    print(f" - Conflicts: {counts['conflicts']}")
+    print(f" - Errors: {counts['errors']}")
+
+    return int(counts["conflicts"] > 0 or counts["errors"] > 0)
+
+
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Move images into YYYY/MM-DD folders based on dates in their filenames."
+        )
+    )
+    parser.add_argument("SOURCE_DIR", type=Path, help="directory to scan recursively")
+    parser.add_argument(
+        "DESTINATION_DIR", type=Path, help="root directory for the organized images"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show planned moves without moving files or creating directories",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="also list successful moves and skipped non-image files",
+    )
+    args = parser.parse_args()
+
+    if args.SOURCE_DIR.is_symlink():
+        parser.error("SOURCE_DIR must not be a symbolic link")
+    if args.DESTINATION_DIR.is_symlink():
+        parser.error("DESTINATION_DIR must not be a symbolic link")
+
+    try:
+        args.SOURCE_DIR = args.SOURCE_DIR.resolve(strict=True)
+    except OSError as error:
+        parser.error(f"cannot access SOURCE_DIR: {error}")
+    args.DESTINATION_DIR = args.DESTINATION_DIR.resolve()
+
+    if not args.SOURCE_DIR.is_dir():
+        parser.error("SOURCE_DIR must be an existing directory")
+    if args.SOURCE_DIR == args.DESTINATION_DIR:
+        parser.error("SOURCE_DIR and DESTINATION_DIR must be different")
+    if args.DESTINATION_DIR.exists() and not args.DESTINATION_DIR.is_dir():
+        parser.error("DESTINATION_DIR must be a directory")
+
+    return args
+
+
+def main() -> int:
+    args = parse_arguments()
+    return run(
+        args.SOURCE_DIR,
+        args.DESTINATION_DIR,
+        args.dry_run,
+        args.verbose,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
