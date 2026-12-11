@@ -4,6 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "img-organizer.py"
@@ -40,6 +41,21 @@ class DateFromFilenameTests(unittest.TestCase):
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_move_falls_back_to_copy_when_windows_rejects_hard_links(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source.jpg"
+            destination = root / "destination.jpg"
+            source.write_bytes(b"image data")
+            link_error = OSError(img_organizer.errno.EINVAL, "Incorrect function")
+            link_error.winerror = 1
+
+            with patch.object(img_organizer.os, "link", side_effect=link_error):
+                img_organizer.move_without_overwriting(source, destination)
+
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"image data")
+
     def test_moves_images_reports_unrecognized_and_preserves_conflicts(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

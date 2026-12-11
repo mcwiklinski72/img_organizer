@@ -71,8 +71,11 @@ def move_without_overwriting(source: Path, destination: Path) -> None:
     except FileExistsError:
         raise
     except OSError as link_error:
-        # A hard link cannot cross filesystems; use an exclusive copy in that case.
-        if link_error.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP):
+        # Use an exclusive copy when hard links are unavailable or cross filesystems.
+        if (
+            link_error.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP)
+            and getattr(link_error, "winerror", None) not in (1, 50)
+        ):
             raise
         _copy_without_overwriting(source, destination)
     else:
